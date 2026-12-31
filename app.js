@@ -16,17 +16,25 @@ function start(){wk=new Worker(oneCore?'./worker.js?t=1':'./worker.js',{type:'mo
   wk.onerror=e=>fail(e.message||'tarayıcı desteklemiyor');wk.postMessage({type:'load'})}
 start();const analyse=blob=>new Promise((ok,no)=>{const id=++n;wait.set(id,[ok,no]);wk.postMessage({type:'run',id,blob})});
 /* ---- accounts ---- */
-let me=null,up=false;const hx=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+let me=null;const hx=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
 const hash=async(p,s)=>hx(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',iterations:200000,salt:new TextEncoder().encode(s)},await crypto.subtle.importKey('raw',new TextEncoder().encode(p),'PBKDF2',false,['deriveBits']),256));
-const mode=u=>{up=u;$('t-in').setAttribute('aria-current',!u);$('t-up').setAttribute('aria-current',u);$('l-name').hidden=$('l-pw2').hidden=!u;$('a-go').textContent=u?'Kayıt Ol':'Giriş Yap';$('a-msg').innerHTML=''};
-$('t-in').onclick=()=>mode(false);$('t-up').onclick=()=>mode(true);
-$('fa').onsubmit=async e=>{e.preventDefault();const u=$('a-user').value.trim().toLowerCase(),p=$('a-pw').value,bad=m=>$('a-msg').innerHTML=`<div class="msg bad">${m}</div>`;
-  const old=await tx(['users'],'readonly',t=>t.objectStore('users').get(u));
-  if(up){if($('a-name').value.trim().length<2)return bad('Ad soyad girin.');if(!/^[a-z0-9._-]{3,30}$/.test(u))return bad('Kullanıcı adı 3-30 karakter olmalı: a-z, rakam, nokta, tire, alt çizgi.');if(p.length<6)return bad('Şifre en az 6 karakter olmalı.');if(p!==$('a-pw2').value)return bad('Şifreler aynı değil.');if(old)return bad('Bu kullanıcı adı zaten alınmış.');
-    const salt=hx(crypto.getRandomValues(new Uint8Array(16)));const h=await hash(p,salt);await tx(['users'],'readwrite',t=>t.objectStore('users').add({user:u,name:$('a-name').value.trim(),salt,hash:h}))}
-  else if(!old||await hash(p,old.salt)!==old.hash)return bad('Kullanıcı adı veya şifre yanlış. Hesap başka bir cihazda açıldıysa burada yeniden kayıt olun.');
-  me=u;$('fa').reset();$('auth').hidden=true;$('app').hidden=$('out').hidden=false;tab('new')};
-$('out').onclick=()=>{stop();clear();me=null;$('app').hidden=$('out').hidden=true;$('auth').hidden=false;mode(false)};
+// view: in = login, up = register, fu = forgot (ask user name), fa = forgot (answer + new password)
+let view='in',fUser=null;const norm=x=>x.trim().replace(/\s+/g,' ').toLocaleLowerCase('tr-TR');
+const bad=m=>$('a-msg').innerHTML=`<div class="msg bad">${m}</div>`,getU=u=>tx(['users'],'readonly',t=>t.objectStore('users').get(u));
+const mode=v=>{view=v;const u=v==='up',f=v==='fa',h=(i,x)=>$(i).hidden=!x;$('t-in').setAttribute('aria-current',v==='in');$('t-up').setAttribute('aria-current',u);
+  h('l-name',u);h('l-pw',v!=='fu');h('l-pw2',u||f);h('l-q',u);h('q-tip',u);h('l-a',u||f);h('q-show',f);h('t-fp',v==='in');$('a-user').readOnly=f;$('a-pw').value=$('a-pw2').value=$('a-a').value='';
+  $('a-pw').autocomplete=v==='in'?'current-password':'new-password';$('s-pw').textContent=f?'Yeni şifre':'Şifre';$('a-go').textContent={in:'Giriş Yap',up:'Kayıt Ol',fu:'Devam',fa:'Şifreyi Değiştir'}[v];$('a-msg').innerHTML=''};
+$('t-in').onclick=()=>mode('in');$('t-up').onclick=()=>mode('up');$('t-fp').onclick=()=>mode('fu');
+$('fa').onsubmit=async e=>{e.preventDefault();const u=$('a-user').value.trim().toLowerCase(),p=$('a-pw').value,none='Bu cihazda bu kullanıcı adıyla bir hesap yok. "Kayıt Ol" ile yeni hesap oluşturun.';
+  const newPw=()=>p.length<6?'Şifre en az 6 karakter olmalı.':p!==$('a-pw2').value?'Şifreler aynı değil.':'',rnd=()=>hx(crypto.getRandomValues(new Uint8Array(16))),put=x=>tx(['users'],'readwrite',t=>t.objectStore('users').put(x));
+  const old=await getU(view==='fa'?fUser:u);
+  if(view==='fu'){if(!old)return bad(none);if(!old.q)return bad('Bu hesapta güvenlik sorusu yok; şifre yenilenemez. Yeni bir hesap oluşturun.');fUser=old.user;mode('fa');$('a-user').value=old.user;$('q-show').textContent='Güvenlik sorusu: '+old.q;return}
+  if(view==='fa'){if(!old||await hash(norm($('a-a').value),old.asalt)!==old.ahash)return bad('Güvenlik sorusunun cevabı yanlış.');const m=newPw();if(m)return bad(m);const salt=rnd();await put({...old,salt,hash:await hash(p,salt)});mode('in');$('a-user').value=old.user;$('a-msg').innerHTML='<div class="msg">Şifreniz değiştirildi. Yeni şifrenizle giriş yapın.</div>';return}
+  if(view==='up'){if($('a-name').value.trim().length<2)return bad('Ad soyad girin.');if(!/^[a-z0-9._-]{3,30}$/.test(u))return bad('Kullanıcı adı 3-30 karakter olmalı: a-z, rakam, nokta, tire, alt çizgi.');const m=newPw();if(m)return bad(m);if(norm($('a-a').value).length<2)return bad('Güvenlik sorusunun cevabını yazın.');if(old)return bad('Bu kullanıcı adı zaten alınmış.');
+    const salt=rnd(),asalt=rnd();await put({user:u,name:$('a-name').value.trim(),salt,hash:await hash(p,salt),q:$('a-q').value,asalt,ahash:await hash(norm($('a-a').value),asalt)})}
+  else{if(!old)return bad(none);if(await hash(p,old.salt)!==old.hash)return bad('Şifre yanlış. Hatırlamıyorsanız "Şifremi unuttum" düğmesine basın.')}
+  me=u;$('fa').reset();mode('in');$('auth').hidden=true;$('app').hidden=$('out').hidden=false;tab('new')};
+$('out').onclick=()=>{stop();clear();me=null;$('app').hidden=$('out').hidden=true;$('auth').hidden=false;mode('in')};
 /* ---- tabs ---- */
 let cur='new',blob=null,src='',R=null,first=null,seq=0;const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
 document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>tab(b.dataset.t));
