@@ -18,21 +18,22 @@ start();const analyse=blob=>new Promise((ok,no)=>{const id=++n;wait.set(id,[ok,n
 /* ---- accounts ---- */
 let me=null;const hx=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
 const hash=async(p,s)=>hx(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',iterations:200000,salt:new TextEncoder().encode(s)},await crypto.subtle.importKey('raw',new TextEncoder().encode(p),'PBKDF2',false,['deriveBits']),256));
-// view: in = login, up = register, fu = forgot (ask user name), fa = forgot (answer + new password)
-let view='in',fUser=null;const norm=x=>x.trim().replace(/\s+/g,' ').toLocaleLowerCase('tr-TR');
+// view: in = login, up = register, fp = new password (checked with the registered name; there is no server, so no e-mail is sent)
+let view='in';const norm=x=>x.trim().replace(/\s+/g,' ').toLocaleLowerCase('tr-TR');
 const bad=m=>$('a-msg').innerHTML=`<div class="msg bad">${m}</div>`,getU=u=>tx(['users'],'readonly',t=>t.objectStore('users').get(u));
-const mode=v=>{view=v;const u=v==='up',f=v==='fa',h=(i,x)=>$(i).hidden=!x;$('t-in').setAttribute('aria-current',v==='in');$('t-up').setAttribute('aria-current',u);
-  h('l-name',u);h('l-pw',v!=='fu');h('l-pw2',u||f);h('l-q',u);h('q-tip',u);h('l-a',u||f);h('q-show',f);h('t-fp',v==='in');$('a-user').readOnly=f;$('a-pw').value=$('a-pw2').value=$('a-a').value='';
-  $('a-pw').autocomplete=v==='in'?'current-password':'new-password';$('s-pw').textContent=f?'Yeni şifre':'Şifre';$('a-go').textContent={in:'Giriş Yap',up:'Kayıt Ol',fu:'Devam',fa:'Şifreyi Değiştir'}[v];$('a-msg').innerHTML=''};
-$('t-in').onclick=()=>mode('in');$('t-up').onclick=()=>mode('up');$('t-fp').onclick=()=>mode('fu');
-$('fa').onsubmit=async e=>{e.preventDefault();const u=$('a-user').value.trim().toLowerCase(),p=$('a-pw').value,none='Bu cihazda bu kullanıcı adıyla bir hesap yok. "Kayıt Ol" ile yeni hesap oluşturun.';
-  const newPw=()=>p.length<6?'Şifre en az 6 karakter olmalı.':p!==$('a-pw2').value?'Şifreler aynı değil.':'',rnd=()=>hx(crypto.getRandomValues(new Uint8Array(16))),put=x=>tx(['users'],'readwrite',t=>t.objectStore('users').put(x));
-  const old=await getU(view==='fa'?fUser:u);
-  if(view==='fu'){if(!old)return bad(none);if(!old.q)return bad('Bu hesapta güvenlik sorusu yok; şifre yenilenemez. Yeni bir hesap oluşturun.');fUser=old.user;mode('fa');$('a-user').value=old.user;$('q-show').textContent='Güvenlik sorusu: '+old.q;return}
-  if(view==='fa'){if(!old||await hash(norm($('a-a').value),old.asalt)!==old.ahash)return bad('Güvenlik sorusunun cevabı yanlış.');const m=newPw();if(m)return bad(m);const salt=rnd();await put({...old,salt,hash:await hash(p,salt)});mode('in');$('a-user').value=old.user;$('a-msg').innerHTML='<div class="msg">Şifreniz değiştirildi. Yeni şifrenizle giriş yapın.</div>';return}
-  if(view==='up'){if($('a-name').value.trim().length<2)return bad('Ad soyad girin.');if(!/^[a-z0-9._-]{3,30}$/.test(u))return bad('Kullanıcı adı 3-30 karakter olmalı: a-z, rakam, nokta, tire, alt çizgi.');const m=newPw();if(m)return bad(m);if(norm($('a-a').value).length<2)return bad('Güvenlik sorusunun cevabını yazın.');if(old)return bad('Bu kullanıcı adı zaten alınmış.');
-    const salt=rnd(),asalt=rnd();await put({user:u,name:$('a-name').value.trim(),salt,hash:await hash(p,salt),q:$('a-q').value,asalt,ahash:await hash(norm($('a-a').value),asalt)})}
-  else{if(!old)return bad(none);if(await hash(p,old.salt)!==old.hash)return bad('Şifre yanlış. Hatırlamıyorsanız "Şifremi unuttum" düğmesine basın.')}
+const mode=v=>{view=v;const u=v==='up',f=v==='fp',h=(i,x)=>$(i).hidden=!x;$('t-in').setAttribute('aria-current',v==='in');$('t-up').setAttribute('aria-current',u);
+  h('l-name',u||f);h('l-pw2',u||f);h('f-tip',f);h('t-fp',v==='in');$('a-pw').value=$('a-pw2').value='';
+  $('a-pw').autocomplete=v==='in'?'current-password':'new-password';$('s-pw').textContent=f?'Yeni şifre':'Şifre';$('a-go').textContent={in:'Giriş Yap',up:'Kayıt Ol',fp:'Şifreyi Değiştir'}[v];$('a-msg').innerHTML=''};
+$('t-in').onclick=()=>mode('in');$('t-up').onclick=()=>mode('up');$('t-fp').onclick=()=>mode('fp');
+$('fa').onsubmit=async e=>{e.preventDefault();const u=$('a-user').value.trim().toLowerCase(),p=$('a-pw').value,nm=$('a-name').value.trim();
+  const none='Bu cihazda bu e-posta ile bir hesap yok. "Kayıt Ol" ile yeni hesap oluşturun.';
+  const old=await getU(u);
+  if(view==='in'){if(!old)return bad(none);if(await hash(p,old.salt)!==old.hash)return bad('Şifre yanlış. Hatırlamıyorsanız "Şifremi unuttum" düğmesine basın.')}
+  else{if(nm.length<2)return bad('Ad soyad girin.');if(view==='up'&&!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(u))return bad('Geçerli bir e-posta adresi girin (ör. ad@ornek.com).');
+    if(view==='up'&&old)return bad('Bu e-posta ile zaten bir hesap var. "Giriş Yap" sekmesini kullanın.');if(view==='fp'&&!old)return bad(none);if(view==='fp'&&norm(nm)!==norm(old.name))return bad('Ad soyad, kayıt olurken yazdığınızla aynı değil.');
+    if(p.length<6)return bad('Şifre en az 6 karakter olmalı.');if(p!==$('a-pw2').value)return bad('Şifreler aynı değil.');
+    const salt=hx(crypto.getRandomValues(new Uint8Array(16))),h=await hash(p,salt);await tx(['users'],'readwrite',t=>t.objectStore('users').put({user:u,name:old?old.name:nm,salt,hash:h}));
+    if(view==='fp'){mode('in');$('a-user').value=u;$('a-msg').innerHTML='<div class="msg">Şifreniz değiştirildi. Yeni şifrenizle giriş yapın.</div>';return}}
   me=u;$('fa').reset();mode('in');$('auth').hidden=true;$('app').hidden=$('out').hidden=false;tab('new')};
 $('out').onclick=()=>{stop();clear();me=null;$('app').hidden=$('out').hidden=true;$('auth').hidden=false;mode('in')};
 /* ---- tabs ---- */

@@ -16,11 +16,10 @@ canvas,video,.pic{max-width:100%;border-radius:8px;display:block}.cam{position:r
 <div class="msg warn">Eğitim amaçlı ders projesidir; tıbbi tanı için kullanılamaz. Gerçek hasta fotoğrafı yüklemeyin.</div>
 <div id="ml" class="msg" role="status">Model hazırlanıyor…<progress id="mp" max="1"></progress></div>
 <section id="auth"><div class="card"><nav><button id="t-in" aria-current="true">Giriş Yap</button><button id="t-up">Kayıt Ol</button></nav>
-<form id="fa"><label id="l-name" hidden>Ad Soyad<input id="a-name" autocomplete="name"></label><label>Kullanıcı adı<input id="a-user" autocomplete="username" autocapitalize="none" required></label>
+<form id="fa"><label id="l-name" hidden>Ad Soyad<input id="a-name" autocomplete="name"></label><label>E-posta<input id="a-user" type="text" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
 <label id="l-pw"><span id="s-pw">Şifre</span><input id="a-pw" type="password" autocomplete="current-password"></label><label id="l-pw2" hidden>Şifre (tekrar)<input id="a-pw2" type="password" autocomplete="new-password"></label>
-<label id="l-q" hidden>Güvenlik sorusu<select id="a-q"><option>İlk okulunuzun adı nedir?</option><option>Çocukluk arkadaşınızın adı nedir?</option><option>En sevdiğiniz kitap hangisidir?</option></select></label><p id="q-show" hidden></p>
-<label id="l-a" hidden>Güvenlik sorusunun cevabı<input id="a-a" autocomplete="off"></label><p id="q-tip" class="note" hidden>Şifrenizi unutursanız bu cevapla yeni şifre belirlersiniz.</p>
-<div id="a-msg" role="alert"></div><div class="row"><button class="p" id="a-go">Giriş Yap</button><button type="button" id="t-fp">Şifremi unuttum</button></div></form><p class="note">Hesap ve kayıtlar yalnızca bu cihazdaki tarayıcıda saklanır; başka bir cihazda görünmez.</p></div></section>
+<p id="f-tip" class="note" hidden>Kayıt olurken yazdığınız ad soyad ve e-posta ile yeni şifre belirleyin.</p>
+<div id="a-msg" role="alert"></div><div class="row"><button class="p" id="a-go">Giriş Yap</button><button type="button" id="t-fp">Şifremi unuttum</button></div></form><p class="note">Hesap ve kayıtlar yalnızca bu cihazdaki tarayıcıda saklanır; başka bir cihazda görünmez. E-posta adresiniz hiçbir yere gönderilmez.</p></div></section>
 <section id="app" hidden><nav id="tabs"><button data-t="new" aria-current="true">Yeni Yara</button><button data-t="fol">Takip Seansı</button><button data-t="tr">Değişim</button><button data-t="ab">Yöntem</button></nav>
 <div id="p-cap" class="card"><h2 id="c-h"></h2><div id="n-f"><label>Yara adı / kodu<input id="n-name"></label><label>Vücut bölgesi<input id="n-loc"></label></div>
 <label id="f-l">Yara<select id="f-w"></select></label><label>Seans tarihi<input id="c-date" type="date"></label>
