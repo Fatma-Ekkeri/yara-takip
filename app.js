@@ -7,11 +7,14 @@ const all=s=>tx([s],'readonly',t=>t.objectStore(s).getAll());
 const wounds=async()=>(await all('wounds')).filter(w=>w.owner===me),visits=async id=>(await all('visits')).filter(v=>v.wound===id).sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id);
 navigator.storage?.persist?.();
 /* ---- model worker ---- */
-const wk=new Worker('./worker.js',{type:'module'}),wait=new Map();let n=0;
-wk.onmessage=({data:d})=>{if(d.type==='load'){$('mp').value=d.n/d.total}else if(d.type==='ready')$('ml').hidden=true;
-  else if(d.id&&wait.has(d.id)){const[ok,no]=wait.get(d.id);wait.delete(d.id);d.type==='done'?ok(d):no(Error(d.msg))}else if(d.type==='error'){$('ml').className='msg bad';$('ml').textContent='Model yüklenemedi: '+d.msg+'. İnternet bağlantısını kontrol edip sayfayı yenileyin.'}};
-wk.onerror=()=>{$('ml').className='msg bad';$('ml').textContent='Model başlatılamadı. Güncel bir Chrome, Edge veya Safari deneyin.'};
-wk.postMessage({type:'load'});const analyse=blob=>new Promise((ok,no)=>{const id=++n;wait.set(id,[ok,no]);wk.postMessage({type:'run',id,blob})});
+let wk,oneCore=false;const wait=new Map();let n=0;
+const modelBad=m=>{$('ml').hidden=false;$('ml').className='msg bad';$('ml').textContent=m};
+function start(){wk=new Worker(oneCore?'./worker.js?t=1':'./worker.js',{type:'module'});
+  const fail=m=>{for(const[,no]of wait.values())no(Error(m));wait.clear();if(self.crossOriginIsolated&&!oneCore){oneCore=true;wk.terminate();start()}else modelBad('Model yüklenemedi: '+m+'. İnternet bağlantısını kontrol edip sayfayı yenileyin.')};
+  wk.onmessage=({data:d})=>{if(d.type==='load')$('mp').value=d.n/d.total;else if(d.type==='ready')$('ml').hidden=true;
+    else if(d.id&&wait.has(d.id)){const[ok,no]=wait.get(d.id);wait.delete(d.id);d.type==='done'?ok(d):no(Error(d.msg))}else if(d.type==='error')fail(d.msg)};
+  wk.onerror=e=>fail(e.message||'tarayıcı desteklemiyor');wk.postMessage({type:'load'})}
+start();const analyse=blob=>new Promise((ok,no)=>{const id=++n;wait.set(id,[ok,no]);wk.postMessage({type:'run',id,blob})});
 /* ---- accounts ---- */
 let me=null,up=false;const hx=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
 const hash=async(p,s)=>hx(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',iterations:200000,salt:new TextEncoder().encode(s)},await crypto.subtle.importKey('raw',new TextEncoder().encode(p),'PBKDF2',false,['deriveBits']),256));

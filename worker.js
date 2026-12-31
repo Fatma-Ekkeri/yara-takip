@@ -1,7 +1,8 @@
 import * as ort from './ort/ort.wasm.min.mjs';
 import {segment,decode,resize} from './engine.js';
 ort.env.wasm.wasmPaths=new URL('./ort/',import.meta.url).href;
-ort.env.wasm.numThreads=self.crossOriginIsolated?Math.min(4,navigator.hardwareConcurrency||1):1;
+const cores=navigator.hardwareConcurrency||1,forced=+new URL(import.meta.url).searchParams.get('t');
+ort.env.wasm.numThreads=self.crossOriginIsolated?(forced||(/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)?Math.min(4,cores):Math.min(6,cores))):1;
 let S=null;
 async function load(){ if(S)return S; const {version,models}=await(await fetch('./models.json',{cache:'no-cache'})).json(),out=[],key='yara-models-'+version;
   let c=null; try{for(const k of await caches.keys())if(k.startsWith('yara-models-')&&k!==key)await caches.delete(k);c=await caches.open(key)}catch{}
@@ -25,5 +26,5 @@ let q=Promise.resolve();
 onmessage=({data})=>{ q=q.then(async()=>{ try{ if(data.type==='load'){await load();postMessage({type:'ready'});return}
   const ss=await load(), d=await decode(data.blob), t=performance.now(), ql=quality(d), r=await segment(ort,ss,d.rgb,d.W,d.H);
   let edge=false; for(let x=0;x<d.W;x++)if(r.mask[x]||r.mask[(d.H-1)*d.W+x])edge=true; for(let y=0;y<d.H;y++)if(r.mask[y*d.W]||r.mask[y*d.W+d.W-1])edge=true;
-  postMessage({type:'done',id:data.id,mask:r.mask,area:r.area,pct:r.pct,W:d.W,H:d.H,edge,q:ql,ms:performance.now()-t},[r.mask.buffer]) }
+  postMessage({type:'done',id:data.id,mask:r.mask,area:r.area,pct:r.pct,W:d.W,H:d.H,edge,q:ql,ms:performance.now()-t,threads:ort.env.wasm.numThreads},[r.mask.buffer]) }
   catch(e){postMessage({type:'error',id:data.id,msg:String(e&&e.message||e)})} }) };
