@@ -1,0 +1,22 @@
+{
+ "version": 2,
+ "models": [
+  {
+   "name": "r34_f0",
+   "size": 48906482,
+   "parts": [
+    "r34_f0.part1.bin",
+    "r34_f0.part2.bin",
+    "r34_f0.part3.bin"
+   ]
+  },
+  {
+   "name": "effb3_f0",
+   "size": 25338771,
+   "parts": [
+    "effb3_f0.part1.bin",
+    "effb3_f0.part2.bin"
+   ]
+  }
+ ]
+}

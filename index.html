@@ -1,0 +1,31 @@
+<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Yara Analiz ve Takip Sistemi</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg"><meta name="theme-color" content="#0f5c4d">
+<style>
+:root{--g:#0f5c4d;--ink:#17211e;--mut:#5b6965;--line:#d5dedb;--bg:#f6f8f7;--bad:#a32020;--warn:#8a5a00}*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;font:16px/1.5 system-ui,sans-serif;color:var(--ink);background:var(--bg)}header{background:var(--g);color:#fff;padding:12px 16px;display:flex;gap:12px;align-items:center;justify-content:space-between}
+h1{font-size:18px;margin:0}h2{font-size:20px;margin:0 0 12px}main{max-width:860px;margin:0 auto;padding:16px}.card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+label{display:block;margin:10px 0;font-weight:600;font-size:14px}input,select{display:block;width:100%;font:inherit;padding:10px;border:1px solid #9aaaa5;border-radius:8px;margin-top:4px;background:#fff;color:inherit}
+input[type=checkbox]{display:inline;width:20px;height:20px;vertical-align:middle;margin:0 8px 0 0}
+button{font:inherit;font-weight:600;min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid var(--g);background:#fff;color:var(--g);cursor:pointer}button.p{background:var(--g);color:#fff}button:disabled{opacity:.5;cursor:default}button.d{border-color:var(--bad);color:var(--bad)}
+:focus-visible{outline:3px solid #e0a100;outline-offset:2px}.row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}nav{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}nav button[aria-current=true]{background:var(--g);color:#fff}
+.note{font-size:14px;color:var(--mut)}.msg{padding:10px 12px;border-radius:8px;margin:12px 0;background:#e6f1ee}.msg.bad{background:#fbe9e9;color:var(--bad)}.msg.warn{background:#fdf3dc;color:var(--warn)}
+canvas,video,.pic{max-width:100%;border-radius:8px;display:block}.cam{position:relative;background:#000;border-radius:8px;overflow:hidden}.cam video,.cam img{width:100%;display:block}.cam img{position:absolute;inset:0;height:100%;object-fit:cover;pointer-events:none}
+.big{font-size:26px;font-weight:700}.tw{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);white-space:nowrap}progress{width:100%}
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}.gal img{width:100%;border-radius:8px}
+</style></head><body><header><h1>Yara Analiz ve Takip Sistemi</h1><button id="out" hidden>Çıkış Yap</button></header><main>
+<div class="msg warn">Eğitim amaçlı ders projesidir; tıbbi tanı için kullanılamaz. Gerçek hasta fotoğrafı yüklemeyin.</div>
+<div id="ml" class="msg" role="status">Model hazırlanıyor…<progress id="mp" max="1"></progress></div>
+<section id="auth"><div class="card"><nav><button id="t-in" aria-current="true">Giriş Yap</button><button id="t-up">Kayıt Ol</button></nav>
+<form id="fa"><label id="l-name" hidden>Ad Soyad<input id="a-name" autocomplete="name"></label><label>Kullanıcı adı<input id="a-user" autocomplete="username" autocapitalize="none" required></label>
+<label>Şifre<input id="a-pw" type="password" autocomplete="current-password" required></label><label id="l-pw2" hidden>Şifre (tekrar)<input id="a-pw2" type="password" autocomplete="new-password"></label>
+<div id="a-msg" role="alert"></div><button class="p" id="a-go">Giriş Yap</button></form><p class="note">Hesap ve kayıtlar yalnızca bu cihazdaki tarayıcıda saklanır; başka bir cihazda görünmez.</p></div></section>
+<section id="app" hidden><nav id="tabs"><button data-t="new" aria-current="true">Yeni Yara</button><button data-t="fol">Takip Seansı</button><button data-t="tr">Değişim</button><button data-t="ab">Yöntem</button></nav>
+<div id="p-cap" class="card"><h2 id="c-h"></h2><div id="n-f"><label>Yara adı / kodu<input id="n-name"></label><label>Vücut bölgesi<input id="n-loc"></label></div>
+<label id="f-l">Yara<select id="f-w"></select></label><label>Seans tarihi<input id="c-date" type="date"></label>
+<p class="note" id="c-tip"></p><div class="row"><button id="b-cam">Kamerayı Aç</button><button id="b-file">Fotoğraf Yükle</button><input id="file" type="file" accept="image/*" hidden></div>
+<div id="cam" hidden><div class="cam"><video id="vid" playsinline muted></video><img id="ghost" alt="" hidden></div><label id="g-l" hidden>Rehber görüntü saydamlığı<input id="g-o" type="range" min="0" max="80" value="40"></label><div class="row"><button class="p" id="b-shot">Çek</button><button id="b-stop">Kapat</button></div></div>
+<div id="prev" hidden><img id="p-img" class="pic" alt="Seçilen fotoğraf"><div class="row"><button class="p" id="b-an">Analiz Et</button></div></div>
+<div id="c-msg" role="status"></div><div id="res" hidden><canvas id="cv"></canvas><p class="big" id="r-a"></p><p id="r-n" class="note"></p><ul id="r-c"></ul><label id="ov-l"><input type="checkbox" id="ov">Uyarılara rağmen kaydet (değişim hesabına katılmaz)</label><button class="p" id="b-save">Kaydet</button></div></div>
+<div id="p-tr" class="card" hidden><h2>Zaman içindeki değişim</h2><label>Yara<select id="t-w"></select></label><div id="t-out"></div></div>
+<div id="p-ab" class="card" hidden><h2>Yöntem ve sınırlamalar</h2><p>Fotoğraf cihazınızdan çıkmaz: model tarayıcının içinde çalışır. U-Net modelleri CO2Wounds-V2 veri setiyle eğitilmiştir; giriş 768×768, yatay çevirme ile test zamanı artırma, eşik 0,45.</p><p>Alan <b>piksel</b> cinsindendir, cm² değildir. Seanslar arası değişim, görüntü yüzdesi üzerinden hesaplanır ve ancak mesafe, açı ve ışık benzer olduğunda anlamlıdır. Aynı yaranın aynı seansta çekilmiş iki fotoğrafında bile tahmin edilen alan tipik olarak %21 farklı çıkmıştır; bundan küçük değişimler ölçüm belirsizliği içindedir.</p><p>Küçük yaralarda hata daha yüksektir.</p><p>Sonuç, ResNet-34 ve EfficientNet-B3 kodlayıcılı iki U-Net modelinin ortalamasıdır (5 katlı çapraz doğrulamanın 1. kat çifti). Bu yöntemin gruplu 5 katlı çapraz doğrulamadaki ortalama Dice değeri 0,791'dir.</p></div>
+</section></main><script type="module" src="app.js"></script></body></html>

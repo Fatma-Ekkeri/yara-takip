@@ -1,0 +1,84 @@
+const $=i=>document.getElementById(i),esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),nf=(v,d=0)=>Number(v).toLocaleString('tr-TR',{maximumFractionDigits:d,minimumFractionDigits:d});
+const REL=[[.5,65.7],[1,34.5],[2,25.5],[5,21.5],[100,10.1]],Q={s1:4.3849,s5:8.6944,b1:83.7367,b99:168.6274,o99:7.6021},UNC=21;
+/* ---- storage: IndexedDB on this device ---- */
+const db=await new Promise((ok,no)=>{const r=indexedDB.open('yara',1);r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore('users',{keyPath:'user'});d.createObjectStore('wounds',{keyPath:'id',autoIncrement:true});d.createObjectStore('visits',{keyPath:'id',autoIncrement:true})};r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const tx=(st,mode,f)=>new Promise((ok,no)=>{const t=db.transaction(st,mode),r=f(t);t.oncomplete=()=>ok(r&&r.result);t.onerror=t.onabort=()=>no(t.error)});
+const all=s=>tx([s],'readonly',t=>t.objectStore(s).getAll());
+const wounds=async()=>(await all('wounds')).filter(w=>w.owner===me),visits=async id=>(await all('visits')).filter(v=>v.wound===id).sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id);
+navigator.storage?.persist?.();
+/* ---- model worker ---- */
+const wk=new Worker('./worker.js',{type:'module'}),wait=new Map();let n=0;
+wk.onmessage=({data:d})=>{if(d.type==='load'){$('mp').value=d.n/d.total}else if(d.type==='ready')$('ml').hidden=true;
+  else if(d.id&&wait.has(d.id)){const[ok,no]=wait.get(d.id);wait.delete(d.id);d.type==='done'?ok(d):no(Error(d.msg))}else if(d.type==='error'){$('ml').className='msg bad';$('ml').textContent='Model yüklenemedi: '+d.msg+'. İnternet bağlantısını kontrol edip sayfayı yenileyin.'}};
+wk.onerror=()=>{$('ml').className='msg bad';$('ml').textContent='Model başlatılamadı. Güncel bir Chrome, Edge veya Safari deneyin.'};
+wk.postMessage({type:'load'});const analyse=blob=>new Promise((ok,no)=>{const id=++n;wait.set(id,[ok,no]);wk.postMessage({type:'run',id,blob})});
+/* ---- accounts ---- */
+let me=null,up=false;const hx=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+const hash=async(p,s)=>hx(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',iterations:200000,salt:new TextEncoder().encode(s)},await crypto.subtle.importKey('raw',new TextEncoder().encode(p),'PBKDF2',false,['deriveBits']),256));
+const mode=u=>{up=u;$('t-in').setAttribute('aria-current',!u);$('t-up').setAttribute('aria-current',u);$('l-name').hidden=$('l-pw2').hidden=!u;$('a-go').textContent=u?'Kayıt Ol':'Giriş Yap';$('a-msg').innerHTML=''};
+$('t-in').onclick=()=>mode(false);$('t-up').onclick=()=>mode(true);
+$('fa').onsubmit=async e=>{e.preventDefault();const u=$('a-user').value.trim().toLowerCase(),p=$('a-pw').value,bad=m=>$('a-msg').innerHTML=`<div class="msg bad">${m}</div>`;
+  const old=await tx(['users'],'readonly',t=>t.objectStore('users').get(u));
+  if(up){if($('a-name').value.trim().length<2)return bad('Ad soyad girin.');if(!/^[a-z0-9._-]{3,30}$/.test(u))return bad('Kullanıcı adı 3-30 karakter olmalı: a-z, rakam, nokta, tire, alt çizgi.');if(p.length<6)return bad('Şifre en az 6 karakter olmalı.');if(p!==$('a-pw2').value)return bad('Şifreler aynı değil.');if(old)return bad('Bu kullanıcı adı zaten alınmış.');
+    const salt=hx(crypto.getRandomValues(new Uint8Array(16)));const h=await hash(p,salt);await tx(['users'],'readwrite',t=>t.objectStore('users').add({user:u,name:$('a-name').value.trim(),salt,hash:h}))}
+  else if(!old||await hash(p,old.salt)!==old.hash)return bad('Kullanıcı adı veya şifre yanlış. Hesap başka bir cihazda açıldıysa burada yeniden kayıt olun.');
+  me=u;$('fa').reset();$('auth').hidden=true;$('app').hidden=$('out').hidden=false;tab('new')};
+$('out').onclick=()=>{stop();clear();me=null;$('app').hidden=$('out').hidden=true;$('auth').hidden=false;mode(false)};
+/* ---- tabs ---- */
+let cur='new',blob=null,src='',R=null,first=null,seq=0;const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>tab(b.dataset.t));
+async function fill(s){const w=await wounds(),k=s.value;s.innerHTML=w.map(x=>`<option value="${x.id}">${esc(x.name)}${x.loc?' – '+esc(x.loc):''}</option>`).join('');if(w.some(x=>x.id==k))s.value=k;return w.length}
+async function tab(t){cur=t;stop();clear();document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-current',b.dataset.t===t));$('p-cap').hidden=t!=='new'&&t!=='fol';$('p-tr').hidden=t!=='tr';$('p-ab').hidden=t!=='ab';
+  if(t==='new'||t==='fol'){const f=t==='fol';$('c-h').textContent=f?'Takip seansı':'Yeni yara: ilk seans';$('n-f').hidden=f;$('f-l').hidden=!f;$('c-date').value=today();$('c-date').max=today();first=null;$('b-cam').disabled=$('b-file').disabled=false;
+    $('c-tip').textContent=f?'İlk seanstaki mesafe, açı ve ışığı koruyun. Kamerada ilk fotoğraf yara gizlenmiş olarak görünür: yarayı değil, çevresindeki cildi hizalayın.':'Yarayı ortalayın; tamamı ve çevresindeki cilt görünsün. Bu fotoğraf sonraki karşılaştırmaların referansıdır.';
+    if(f){if(!await fill($('f-w'))){$('b-cam').disabled=$('b-file').disabled=true;say('Henüz kayıtlı yara yok. Önce "Yeni Yara" sekmesinden ilk seansı kaydedin.','warn')}else await pick()}}
+  if(t==='tr'){await fill($('t-w'));trend()}}
+async function pick(){stop();clear();first=(await visits(+$('f-w').value))[0]||null}$('f-w').onchange=pick;$('t-w').onchange=()=>trend();
+const say=(m,c='')=>$('c-msg').innerHTML=m?`<div class="msg ${c}">${esc(m)}</div>`:'';
+function clear(){seq++;blob=null;R=null;$('prev').hidden=$('res').hidden=true;$('b-an').disabled=false;say('')}
+/* ---- photo ---- */
+async function setPhoto(b,s){clear();const k=seq;try{let i=await createImageBitmap(b);if(i.width*i.height>16e6){const z=Math.sqrt(16e6/(i.width*i.height)),c=document.createElement('canvas');c.width=i.width*z|0;c.height=i.height*z|0;c.getContext('2d').drawImage(i,0,0,c.width,c.height);b=await new Promise(r=>c.toBlob(r,'image/jpeg',.95))}}catch{return say('Bu dosya açılamadı. JPG veya PNG bir fotoğraf seçin.','bad')}
+  if(k!==seq)return;blob=b;src=s;URL.revokeObjectURL($('p-img').src);$('p-img').src=URL.createObjectURL(b);$('prev').hidden=false}
+$('b-file').onclick=()=>$('file').click();$('file').onchange=e=>{const f=e.target.files[0];e.target.value='';if(f){stop();setPhoto(f,'yükleme')}};
+let st=null;function stop(){st?.getTracks().forEach(t=>t.stop());st=null;$('cam').hidden=true}$('b-stop').onclick=stop;
+$('b-cam').onclick=async()=>{clear();try{st=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1440}}})}catch(e){return say('Kamera açılamadı. Tarayıcıda kamera izni verin ya da "Fotoğraf Yükle" kullanın.','bad')}
+  $('vid').srcObject=st;$('cam').hidden=false;await $('vid').play();const bx=document.querySelector('.cam');bx.style.aspectRatio=first?`${first.W}/${first.H}`:'auto';$('vid').style.cssText=first?'height:100%;object-fit:cover':'';const g=$('ghost');g.hidden=$('g-l').hidden=!first;if(first){g.src=await hidden(first);g.style.opacity=$('g-o').value/100}};
+$('g-o').oninput=e=>$('ghost').style.opacity=e.target.value/100;
+$('b-shot').onclick=async()=>{const v=$('vid'),c=document.createElement('canvas');let w=v.videoWidth,h=v.videoHeight,sx=0,sy=0;if(!w)return;
+  if(first){const a=first.W/first.H;if(w/h>a){const k=Math.round(h*a);sx=(w-k)>>1;w=k}else{const k=Math.round(w/a);sy=(h-k)>>1;h=k}}
+  c.width=w;c.height=h;c.getContext('2d').drawImage(v,sx,sy,w,h,0,0,w,h);const b=await new Promise(r=>c.toBlob(r,'image/jpeg',.95));stop();setPhoto(b,'kamera')};
+// first photo with the wound covered by a grey disc, so the user cannot match the new wound to the old size
+async function hidden(v){const i=await createImageBitmap(v.img),c=document.createElement('canvas');c.width=v.W;c.height=v.H;const g=c.getContext('2d');g.drawImage(i,0,0);if(v.box){const[x0,y0,x1,y1]=v.box,r=Math.max(Math.hypot(x1-x0,y1-y0)*.5*1.4,.08*Math.min(v.W,v.H));g.fillStyle='#969696';g.beginPath();g.arc((x0+x1)/2,(y0+y1)/2,r,0,7);g.fill()}return c.toDataURL('image/jpeg',.8)}
+/* ---- analysis ---- */
+const overlay=async(b,m,W,H,c)=>{const i=await createImageBitmap(b);c.width=W;c.height=H;const g=c.getContext('2d');g.drawImage(i,0,0);const d=g.getImageData(0,0,W,H),p=d.data,e=Math.max(1,Math.round(Math.max(W,H)/500));
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){const k=y*W+x;if(!m[k])continue;const ed=x<e||y<e||x>=W-e||y>=H-e||!m[k-e]||!m[k+e]||!m[k-e*W]||!m[k+e*W],a=ed?1:.4;p[4*k]=p[4*k]*(1-a)+230*a;p[4*k+1]*=1-a;p[4*k+2]=p[4*k+2]*(1-a)+40*a}g.putImageData(d,0,0)};
+$('b-an').onclick=async()=>{const b=blob,k=seq;$('b-an').disabled=true;$('res').hidden=true;say('Analiz ediliyor… Cihaza göre yarım dakika veya daha uzun sürebilir.');let r;try{r=await analyse(b)}catch(e){if(k===seq){say('Analiz başarısız: '+e.message,'bad');$('b-an').disabled=false}return}
+  if(k!==seq)return;$('b-an').disabled=false;say('');const F=[],w=[],q=r.q;
+  if(!r.area)F.push(first?'Yara tespit edilmedi. Yara kapanmış olabilir; bunu model belirleyemez, uzman değerlendirmesi gerekir.':'Yara tespit edilmedi. Yarayı ortalayıp net bir fotoğraf çekin.');
+  if(r.edge)F.push('Yara kadrajın kenarına değiyor: alan eksik ölçülür. Biraz uzaklaşın.');
+  if(q.sharpness<Q.s1)F.push('Fotoğraf çok bulanık.');else if(q.sharpness<Q.s5)w.push('Fotoğraf biraz bulanık; mümkünse yeniden çekin.');
+  if(q.brightness<Q.b1)F.push('Fotoğraf çok karanlık.');if(q.brightness>Q.b99)F.push('Fotoğraf çok aydınlık.');if(q.overexposed>Q.o99)F.push('Parlama fazla: flaşı kapatın.');
+  if(first&&Math.abs(r.W/r.H/(first.W/first.H)-1)>.02)F.push('Yön veya en-boy oranı ilk seanstan farklı.');else if(first&&(first.W!==r.W||first.H!==r.H))w.push('Çözünürlük ilk seanstan farklı; değişim görüntü yüzdesiyle hesaplanır.');
+  const err=r.area?REL.find(x=>r.pct<=x[0])[1]:null;if(err&&r.pct<=1)w.push('Yara görüntüde çok küçük: ölçüm güvenilirliği düşük.');
+  let bx=null;if(r.area){let a=r.W,c=r.H,d=0,e=0;for(let y=0;y<r.H;y++)for(let x=0;x<r.W;x++)if(r.mask[y*r.W+x]){a=Math.min(a,x);d=Math.max(d,x);c=Math.min(c,y);e=Math.max(e,y)}bx=[a,c,d,e]}
+  R={...r,F,box:bx};await overlay(b,r.mask,r.W,r.H,$('cv'));$('r-a').textContent=`Yara alanı: ${nf(r.area)} piksel (görüntünün %${nf(r.pct,2)}'i)`;
+  $('r-n').textContent=(err?`Bu boyuttaki yaralarda tipik alan hatası yaklaşık ±%${nf(err)}. `:'')+`Süre: ${nf(r.ms/1000,1)} sn. Çözünürlük: ${r.W}×${r.H}.`;
+  $('r-c').innerHTML=F.map(x=>`<li style="color:var(--bad)"><b>Uygun değil:</b> ${esc(x)}</li>`).join('')+w.map(x=>`<li style="color:var(--warn)"><b>Dikkat:</b> ${esc(x)}</li>`).join('')||'<li>Çekim kontrolleri geçti.</li>';
+  $('ov').checked=false;$('ov-l').hidden=!(F.length&&first);$('b-save').disabled=!!F.length;$('res').hidden=false};
+$('ov').onchange=()=>$('b-save').disabled=!!R?.F.length&&!$('ov').checked;
+$('b-save').onclick=async()=>{const nm=$('n-name').value.trim(),dt=$('c-date').value,isN=cur==='new';if(isN&&!nm)return say('Yara adı veya kodu girin.','bad');if(!dt||dt>today())return say('Geçerli bir seans tarihi girin.','bad');if(first&&dt<first.date)return say('Takip tarihi ilk seanstan önce olamaz.','bad');$('b-save').disabled=true;
+  try{const c=document.createElement('canvas'),z=Math.min(1,900/Math.max(R.W,R.H));c.width=R.W*z;c.height=R.H*z;c.getContext('2d').drawImage($('cv'),0,0,c.width,c.height);const ov=await new Promise(r=>c.toBlob(r,'image/jpeg',.88));
+    const v={date:dt,img:blob,ov,W:R.W,H:R.H,area:R.area,pct:R.pct,box:R.box,src,ok:!R.F.length},fw=+$('f-w').value;
+    await tx(['wounds','visits'],'readwrite',t=>{const vs=t.objectStore('visits');if(isN)t.objectStore('wounds').add({owner:me,name:nm,loc:$('n-loc').value.trim()}).onsuccess=e=>vs.add({...v,wound:e.target.result});else vs.add({...v,wound:fw})});
+    clear();$('n-name').value=$('n-loc').value='';say(isN?'Kaydedildi. Sonraki fotoğrafı "Takip Seansı" sekmesinden ekleyin.':'Seans kaydedildi. Sonucu "Değişim" sekmesinde görün.')}
+  catch(e){say('Kaydedilemedi: '+(e?.name==='QuotaExceededError'?'cihazda yer kalmadı.':e?.message||e),'bad');$('b-save').disabled=false}};
+/* ---- change over time ---- */
+let urls=[];async function trend(){const id=+$('t-w').value,o=$('t-out');urls.forEach(URL.revokeObjectURL);urls=[];if(!id){o.innerHTML='<p>Henüz kayıtlı yara yok.</p>';return}
+  const V=await visits(id),f=V[0],pc=(a,b)=>100*(a.pct-b.pct)/b.pct,sg=x=>(x>0?'+':x<0?'−':'')+'%'+nf(Math.abs(x),1);let pv=null;
+  const rows=V.map((v,i)=>{let a='—',b='—',c=i?'':'Referans';if(i&&v.ok){const d=pc(v,f);a=sg(d);b=pv?sg(pc(v,pv)):'—';c=Math.abs(d)<UNC?'Ölçüm belirsizliği içinde':d<0?'Küçülme':'Büyüme'}else if(i)c='Karşılaştırılamaz';if(v.ok)pv=v;return`<tr><td>${v.date.split('-').reverse().join('.')}</td><td>${nf(v.area)}</td><td>%${nf(v.pct,2)}</td><td>${a}</td><td>${b}</td><td>${c}</td><td>${i||V.length===1?`<button class="d" data-v="${v.id}">Sil</button>`:''}</td></tr>`});
+  const P=V.filter(v=>v.ok),mx=Math.max(...P.map(v=>v.pct),.01)*1.15,t0=+new Date(P[0]?.date),t1=+new Date(P.at(-1)?.date),X=v=>t1>t0?60+(+new Date(v.date)-t0)/(t1-t0)*500:310,Y=v=>200-v.pct/mx*170;
+  const svg=P.length>1?`<svg viewBox="0 0 620 240" role="img" aria-label="Yara alanının tarihlere göre grafiği" style="width:100%"><path d="M50 200H590" stroke="#9aaaa5"/><polyline fill="none" stroke="#0f5c4d" stroke-width="3" points="${P.map(v=>X(v)+','+Y(v)).join(' ')}"/>${P.map(v=>`<circle cx="${X(v)}" cy="${Y(v)}" r="5" fill="#0f5c4d"/><text x="${X(v)}" y="${Y(v)-12}" text-anchor="middle" font-size="14">%${nf(v.pct,2)}</text>`).join('')}${[P[0],P.at(-1)].map(v=>`<text x="${X(v)}" y="222" text-anchor="middle" font-size="13" fill="#5b6965">${v.date.split('-').reverse().join('.')}</text>`).join('')}</svg><p class="note">Görüntüdeki yara yüzdesi. ±%${UNC}'den küçük değişimler ölçüm belirsizliği içindedir.</p>`:'<p class="note">Grafik için en az iki karşılaştırılabilir seans gerekir.</p>';
+  o.innerHTML=svg+`<div class="tw"><table><thead><tr><th>Tarih<th>Alan (piksel)<th>Görüntü payı<th>İlk seansa göre<th>Öncekine göre<th>Yorum<th></tr></thead><tbody>${rows.join('')}</tbody></table></div><div class="gal" style="margin:16px 0">${V.map(v=>{const u=URL.createObjectURL(v.ov);urls.push(u);return`<figure style="margin:0"><img src="${u}" alt="Yara bölgesi işaretli seans fotoğrafı"><figcaption class="note">${v.date.split('-').reverse().join('.')}</figcaption></figure>`}).join('')}</div><button class="d" id="t-del">Yarayı ve tüm seansları sil</button>`;
+  o.querySelectorAll('[data-v]').forEach(b=>b.onclick=async()=>{if(!confirm('Bu seans silinsin mi?'))return;if(V.length===1)await wipe(id,V);else await tx(['visits'],'readwrite',t=>t.objectStore('visits').delete(+b.dataset.v));tab('tr')});
+  $('t-del').onclick=async()=>{if(confirm('Bu yara ve tüm seansları silinsin mi? Geri alınamaz.')){await wipe(id,V);tab('tr')}}}
+const wipe=(id,V)=>tx(['wounds','visits'],'readwrite',t=>{t.objectStore('wounds').delete(id);V.forEach(v=>t.objectStore('visits').delete(v.id))});
