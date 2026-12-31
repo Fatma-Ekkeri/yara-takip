@@ -44,7 +44,7 @@ async function tab(t){cur=t;stop();clear();document.querySelectorAll('#tabs butt
   if(t==='new'||t==='fol'){const f=t==='fol';$('c-h').textContent=f?'Takip seansı':'Yeni yara: ilk seans';$('n-f').hidden=f;$('f-l').hidden=!f;$('c-date').value=today();$('c-date').max=today();first=null;$('b-cam').disabled=$('b-file').disabled=false;
     $('c-tip').textContent=f?'İlk seanstaki mesafe, açı ve ışığı koruyun. Kamerada ilk fotoğraf yara gizlenmiş olarak görünür: yarayı değil, çevresindeki cildi hizalayın.':'Yarayı ortalayın; tamamı ve çevresindeki cilt görünsün. Bu fotoğraf sonraki karşılaştırmaların referansıdır.';
     if(f){if(!await fill($('f-w'))){$('b-cam').disabled=$('b-file').disabled=true;say('Henüz kayıtlı yara yok. Önce "Yeni Yara" sekmesinden ilk seansı kaydedin.','warn')}else await pick()}}
-  if(t==='tr'){await fill($('t-w'));trend()}}
+  if(t==='tr'){if(!demoRun)$('d-msg').innerHTML='';await fill($('t-w'));trend();demoUI()}}
 async function pick(){stop();clear();first=(await visits(+$('f-w').value))[0]||null}$('f-w').onchange=pick;$('t-w').onchange=()=>trend();
 const say=(m,c='')=>$('c-msg').innerHTML=m?`<div class="msg ${c}">${esc(m)}</div>`:'';
 function clear(){seq++;blob=null;R=null;$('prev').hidden=$('res').hidden=true;$('b-an').disabled=false;say('')}
@@ -64,8 +64,8 @@ async function hidden(v){const i=await createImageBitmap(v.img),c=document.creat
 /* ---- analysis ---- */
 const overlay=async(b,m,W,H,c)=>{const i=await createImageBitmap(b);c.width=W;c.height=H;const g=c.getContext('2d');g.drawImage(i,0,0);const d=g.getImageData(0,0,W,H),p=d.data,e=Math.max(1,Math.round(Math.max(W,H)/500));
   for(let y=0;y<H;y++)for(let x=0;x<W;x++){const k=y*W+x;if(!m[k])continue;const ed=x<e||y<e||x>=W-e||y>=H-e||!m[k-e]||!m[k+e]||!m[k-e*W]||!m[k+e*W],a=ed?1:.4;p[4*k]=p[4*k]*(1-a)+230*a;p[4*k+1]*=1-a;p[4*k+2]=p[4*k+2]*(1-a)+40*a}g.putImageData(d,0,0)};
-$('b-an').onclick=async()=>{const b=blob,k=seq;$('b-an').disabled=true;$('res').hidden=true;say('Analiz ediliyor… Cihaza göre yarım dakika veya daha uzun sürebilir.');let r;try{r=await analyse(b)}catch(e){if(k===seq){say('Analiz başarısız: '+e.message,'bad');$('b-an').disabled=false}return}
-  if(k!==seq)return;$('b-an').disabled=false;say('');const F=[],w=[],q=r.q;
+// capture checks of one analysed photo; f1 = first session of the wound (or null)
+function check(r,first){const F=[],w=[],q=r.q;
   if(!r.area)F.push(first?'Yara tespit edilmedi. Yara kapanmış olabilir; bunu model belirleyemez, uzman değerlendirmesi gerekir.':'Yara tespit edilmedi. Yarayı ortalayıp net bir fotoğraf çekin.');
   if(r.edge)F.push('Yara kadrajın kenarına değiyor: alan eksik ölçülür. Biraz uzaklaşın.');
   if(q.sharpness<Q.s1)F.push('Fotoğraf çok bulanık.');else if(q.sharpness<Q.s5)w.push('Fotoğraf biraz bulanık; mümkünse yeniden çekin.');
@@ -73,24 +73,40 @@ $('b-an').onclick=async()=>{const b=blob,k=seq;$('b-an').disabled=true;$('res').
   if(first&&Math.abs(r.W/r.H/(first.W/first.H)-1)>.02)F.push('Yön veya en-boy oranı ilk seanstan farklı.');else if(first&&(first.W!==r.W||first.H!==r.H))w.push('Çözünürlük ilk seanstan farklı; değişim görüntü yüzdesiyle hesaplanır.');
   const err=r.area?REL.find(x=>r.pct<=x[0])[1]:null;if(err&&r.pct<=1)w.push('Yara görüntüde çok küçük: ölçüm güvenilirliği düşük.');
   let bx=null;if(r.area){let a=r.W,c=r.H,d=0,e=0;for(let y=0;y<r.H;y++)for(let x=0;x<r.W;x++)if(r.mask[y*r.W+x]){a=Math.min(a,x);d=Math.max(d,x);c=Math.min(c,y);e=Math.max(e,y)}bx=[a,c,d,e]}
+  return{F,w,box:bx,err}}
+const shrink=async(cv,W,H)=>{const c=document.createElement('canvas'),z=Math.min(1,900/Math.max(W,H));c.width=W*z;c.height=H*z;c.getContext('2d').drawImage(cv,0,0,c.width,c.height);return new Promise(r=>c.toBlob(r,'image/jpeg',.88))};
+$('b-an').onclick=async()=>{const b=blob,k=seq;$('b-an').disabled=true;$('res').hidden=true;say('Analiz ediliyor… Cihaza göre yarım dakika veya daha uzun sürebilir.');let r;try{r=await analyse(b)}catch(e){if(k===seq){say('Analiz başarısız: '+e.message,'bad');$('b-an').disabled=false}return}
+  if(k!==seq)return;$('b-an').disabled=false;say('');const{F,w,box:bx,err}=check(r,first);
   R={...r,F,box:bx};await overlay(b,r.mask,r.W,r.H,$('cv'));$('r-a').textContent=`Yara alanı: ${nf(r.area)} piksel (görüntünün %${nf(r.pct,2)}'i)`;
   $('r-n').textContent=(err?`Bu boyuttaki yaralarda tipik alan hatası yaklaşık ±%${nf(err)}. `:'')+`Süre: ${nf(r.ms/1000,1)} sn. Çözünürlük: ${r.W}×${r.H}.`;
   $('r-c').innerHTML=F.map(x=>`<li style="color:var(--bad)"><b>Uygun değil:</b> ${esc(x)}</li>`).join('')+w.map(x=>`<li style="color:var(--warn)"><b>Dikkat:</b> ${esc(x)}</li>`).join('')||'<li>Çekim kontrolleri geçti.</li>';
   $('ov').checked=false;$('ov-l').hidden=!(F.length&&first);$('b-save').disabled=!!F.length;$('res').hidden=false};
 $('ov').onchange=()=>$('b-save').disabled=!!R?.F.length&&!$('ov').checked;
 $('b-save').onclick=async()=>{const nm=$('n-name').value.trim(),dt=$('c-date').value,isN=cur==='new';if(isN&&!nm)return say('Yara adı veya kodu girin.','bad');if(!dt||dt>today())return say('Geçerli bir seans tarihi girin.','bad');if(first&&dt<first.date)return say('Takip tarihi ilk seanstan önce olamaz.','bad');$('b-save').disabled=true;
-  try{const c=document.createElement('canvas'),z=Math.min(1,900/Math.max(R.W,R.H));c.width=R.W*z;c.height=R.H*z;c.getContext('2d').drawImage($('cv'),0,0,c.width,c.height);const ov=await new Promise(r=>c.toBlob(r,'image/jpeg',.88));
+  try{const ov=await shrink($('cv'),R.W,R.H);
     const v={date:dt,img:blob,ov,W:R.W,H:R.H,area:R.area,pct:R.pct,box:R.box,src,ok:!R.F.length},fw=+$('f-w').value;
     await tx(['wounds','visits'],'readwrite',t=>{const vs=t.objectStore('visits');if(isN)t.objectStore('wounds').add({owner:me,name:nm,loc:$('n-loc').value.trim()}).onsuccess=e=>vs.add({...v,wound:e.target.result});else vs.add({...v,wound:fw})});
     clear();$('n-name').value=$('n-loc').value='';say(isN?'Kaydedildi. Sonraki fotoğrafı "Takip Seansı" sekmesinden ekleyin.':'Seans kaydedildi. Sonucu "Değişim" sekmesinde görün.')}
   catch(e){say('Kaydedilemedi: '+(e?.name==='QuotaExceededError'?'cihazda yer kalmadı.':e?.message||e),'bad');$('b-save').disabled=false}};
+/* ---- example records: public LUTSeg photos (CC BY 4.0), fetched from their source and analysed on this device ---- */
+const DEMO=[[34,[1,2,3]],[20,[1,4]],[39,[1,2,3]],[37,[1,2]]],DAYS=['2026-11-24','2026-12-01','2026-12-08'];let demoRun=false;
+const demoLeft=async()=>{const h=new Set((await wounds()).map(w=>w.demo));return DEMO.filter(([p])=>!h.has(p))};
+async function demoUI(){$('demo').hidden=!demoRun&&!(await demoLeft()).length;$('b-demo').disabled=demoRun}
+$('b-demo').onclick=async()=>{if(demoRun)return;demoRun=true;$('b-demo').disabled=true;const owner=me,todo=await demoLeft(),N=todo.reduce((a,[,v])=>a+v.length,0);let k=0;const st=(m,c='')=>$('d-msg').innerHTML=`<div class="msg ${c}">${esc(m)}</div>`;
+  try{for(const[p,vs]of todo){let f=null;const out=[];for(const[i,v]of vs.entries()){if(me!==owner)return;st(`Hasta ${p}: ${i+1}. ziyaret analiz ediliyor (${++k}/${N}). Sayfayı kapatmayın.`);
+      const q=await fetch(`https://huggingface.co/datasets/ksanchez84/LUTSeg/resolve/main/Images/Patient_${p}/P${p}T_${v}.jpg`);if(!q.ok)throw Error('örnek fotoğraf indirilemedi');const b=await q.blob(),r=await analyse(b),c=check(r,f),cv=document.createElement('canvas');await overlay(b,r.mask,r.W,r.H,cv);
+      const x={date:DAYS[i],img:b,ov:await shrink(cv,r.W,r.H),W:r.W,H:r.H,area:r.area,pct:r.pct,box:c.box,src:'LUTSeg',ok:i===0||!c.F.length};f??=x;out.push(x)}
+    if(me!==owner)return;await tx(['wounds','visits'],'readwrite',t=>{t.objectStore('wounds').add({owner,name:'LUTSeg Hasta '+p,loc:'örnek kayıt',demo:p}).onsuccess=e=>out.forEach(x=>t.objectStore('visits').add({...x,wound:e.target.result}))});
+    if(cur==='tr'){await fill($('t-w'));await trend()}}
+    st('Örnek kayıtlar hesabınıza eklendi.')}
+  catch(e){st('Örnek kayıtlar tamamlanamadı: '+(e?.message||e)+'. Tekrar deneyebilirsiniz; eklenenler korunur.','bad')}finally{demoRun=false;demoUI()}};
 /* ---- change over time ---- */
 let urls=[];async function trend(){const id=+$('t-w').value,o=$('t-out');urls.forEach(URL.revokeObjectURL);urls=[];if(!id){o.innerHTML='<p>Henüz kayıtlı yara yok.</p>';return}
-  const V=await visits(id),f=V[0],pc=(a,b)=>100*(a.pct-b.pct)/b.pct,sg=x=>(x>0?'+':x<0?'−':'')+'%'+nf(Math.abs(x),1);let pv=null;
+  const V=await visits(id),dm=(await wounds()).find(w=>w.id===id)?.demo,f=V[0],pc=(a,b)=>100*(a.pct-b.pct)/b.pct,sg=x=>(x>0?'+':x<0?'−':'')+'%'+nf(Math.abs(x),1);let pv=null;
   const rows=V.map((v,i)=>{let a='—',b='—',c=i?'':'Referans';if(i&&v.ok){const d=pc(v,f);a=sg(d);b=pv?sg(pc(v,pv)):'—';c=Math.abs(d)<UNC?'Ölçüm belirsizliği içinde':d<0?'Küçülme':'Büyüme'}else if(i)c='Karşılaştırılamaz';if(v.ok)pv=v;return`<tr><td>${v.date.split('-').reverse().join('.')}</td><td>${nf(v.area)}</td><td>%${nf(v.pct,2)}</td><td>${a}</td><td>${b}</td><td>${c}</td><td>${i||V.length===1?`<button class="d" data-v="${v.id}">Sil</button>`:''}</td></tr>`});
   const P=V.filter(v=>v.ok),mx=Math.max(...P.map(v=>v.pct),.01)*1.15,t0=+new Date(P[0]?.date),t1=+new Date(P.at(-1)?.date),X=v=>t1>t0?60+(+new Date(v.date)-t0)/(t1-t0)*500:310,Y=v=>200-v.pct/mx*170;
   const svg=P.length>1?`<svg viewBox="0 0 620 240" role="img" aria-label="Yara alanının tarihlere göre grafiği" style="width:100%"><path d="M50 200H590" stroke="#9aaaa5"/><polyline fill="none" stroke="#0f5c4d" stroke-width="3" points="${P.map(v=>X(v)+','+Y(v)).join(' ')}"/>${P.map(v=>`<circle cx="${X(v)}" cy="${Y(v)}" r="5" fill="#0f5c4d"/><text x="${X(v)}" y="${Y(v)-12}" text-anchor="middle" font-size="14">%${nf(v.pct,2)}</text>`).join('')}${[P[0],P.at(-1)].map(v=>`<text x="${X(v)}" y="222" text-anchor="middle" font-size="13" fill="#5b6965">${v.date.split('-').reverse().join('.')}</text>`).join('')}</svg><p class="note">Görüntüdeki yara yüzdesi. ±%${UNC}'den küçük değişimler ölçüm belirsizliği içindedir.</p>`:'<p class="note">Grafik için en az iki karşılaştırılabilir seans gerekir.</p>';
-  o.innerHTML=svg+`<div class="tw"><table><thead><tr><th>Tarih<th>Alan (piksel)<th>Görüntü payı<th>İlk seansa göre<th>Öncekine göre<th>Yorum<th></tr></thead><tbody>${rows.join('')}</tbody></table></div><div class="gal" style="margin:16px 0">${V.map(v=>{const u=URL.createObjectURL(v.ov);urls.push(u);return`<figure style="margin:0"><img src="${u}" alt="Yara bölgesi işaretli seans fotoğrafı"><figcaption class="note">${v.date.split('-').reverse().join('.')}</figcaption></figure>`}).join('')}</div><button class="d" id="t-del">Yarayı ve tüm seansları sil</button>`;
+  o.innerHTML=(dm?`<p class="note">Fotoğraflar: <a href="https://huggingface.co/datasets/ksanchez84/LUTSeg" target="_blank" rel="noopener">LUTSeg</a> veri seti (CC BY 4.0), Hasta ${dm}. Ziyaret sırası gerçek, tarihler temsilîdir.</p>`:'')+svg+`<div class="tw"><table><thead><tr><th>Tarih<th>Alan (piksel)<th>Görüntü payı<th>İlk seansa göre<th>Öncekine göre<th>Yorum<th></tr></thead><tbody>${rows.join('')}</tbody></table></div><div class="gal" style="margin:16px 0">${V.map(v=>{const u=URL.createObjectURL(v.ov);urls.push(u);return`<figure style="margin:0"><img src="${u}" alt="Yara bölgesi işaretli seans fotoğrafı"><figcaption class="note">${v.date.split('-').reverse().join('.')}</figcaption></figure>`}).join('')}</div><button class="d" id="t-del">Yarayı ve tüm seansları sil</button>`;
   o.querySelectorAll('[data-v]').forEach(b=>b.onclick=async()=>{if(!confirm('Bu seans silinsin mi?'))return;if(V.length===1)await wipe(id,V);else await tx(['visits'],'readwrite',t=>t.objectStore('visits').delete(+b.dataset.v));tab('tr')});
   $('t-del').onclick=async()=>{if(confirm('Bu yara ve tüm seansları silinsin mi? Geri alınamaz.')){await wipe(id,V);tab('tr')}}}
 const wipe=(id,V)=>tx(['wounds','visits'],'readwrite',t=>{t.objectStore('wounds').delete(id);V.forEach(v=>t.objectStore('visits').delete(v.id))});
